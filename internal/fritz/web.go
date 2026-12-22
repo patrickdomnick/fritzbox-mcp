@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -136,6 +137,14 @@ func (c *Client) fetchPage(ctx context.Context, ep Endpoint) (any, error) {
 		// These fields are all there is: a page can be asked for, not changed.
 		form := url.Values{"xhr": {"1"}, "sid": {sid}, "lang": {"de"}, "page": {ep.Page}, "xhrId": {"all"}, "no_sidrenew": {""}}
 		status, _, raw, err := c.send(ctx, ep.ID, c.webURL, dataPath, formHeader, form.Encode())
+		if errors.Is(err, errRedirect) {
+			// An expired session gets sent to the login page (seen on FRITZ!OS 8.51):
+			// log in again, but only once.
+			c.sid = ""
+			if reused {
+				continue
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +154,7 @@ func (c *Client) fetchPage(ctx context.Context, ep Endpoint) (any, error) {
 		}
 		jsonErr := json.Unmarshal(raw, &answer)
 		if status == http.StatusForbidden || jsonErr != nil || answer.SID == noSID {
-			// An expired session gets the login page: log in again, but only once.
+			// Other versions answer with the login page itself: log in again, but only once.
 			_ = c.logout(ctx)
 			if reused {
 				continue
