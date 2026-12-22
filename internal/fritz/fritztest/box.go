@@ -30,6 +30,7 @@ type Box struct {
 	SecurityPort string            // port of the API over TLS
 	Pages        map[string]string // replaces the answer of a data.lua page
 	Redirect     string            // sends every request elsewhere
+	LoginPage    bool              // answers an expired session with the login page instead of a redirect to it
 
 	mu       sync.Mutex
 	nonce    int
@@ -94,7 +95,11 @@ func (b *Box) data(w http.ResponseWriter, r *http.Request) {
 	page := r.PostFormValue("page")
 	b.Requests = append(b.Requests, "data.lua "+page)
 	if b.session == 0 || r.PostFormValue("sid") != b.sid() {
-		_, _ = io.WriteString(w, "<html>login</html>")
+		if b.LoginPage {
+			_, _ = io.WriteString(w, "<html>login</html>")
+		} else {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		}
 		return
 	}
 	body, ok := b.Pages[page]

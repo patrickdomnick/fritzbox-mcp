@@ -35,6 +35,8 @@ var (
 	ErrLogin = errors.New("FRITZ!Box login not possible")
 	// ErrShape means the box answered, but not in the expected form.
 	ErrShape = errors.New("unexpected FRITZ!Box response")
+	// errRedirect is never followed. For the web interface it can mean an expired session.
+	errRedirect = errors.New("unexpected redirect from the FRITZ!Box (redirects are blocked)")
 )
 
 // loginGuard keeps a wrong password from being tried again and again: the box
@@ -311,7 +313,7 @@ func (c *Client) send(ctx context.Context, what string, base *url.URL, path stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return 0, nil, nil, fmt.Errorf("%s: unexpected redirect from the FRITZ!Box (redirects are blocked)", what)
+		return 0, nil, nil, fmt.Errorf("%s: %w", what, errRedirect)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRawResponseBytes+1))
 	if err != nil {

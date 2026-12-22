@@ -158,7 +158,12 @@ func TestBlockTimeIsHonoured(t *testing.T) {
 }
 
 func TestSessionIsReusedRenewedAndClosed(t *testing.T) {
-	box := &fritztest.Box{}
+	for name, loginPage := range map[string]bool{"redirect": false, "login page": true} {
+		t.Run(name, func(t *testing.T) { testSession(t, &fritztest.Box{LoginPage: loginPage}) })
+	}
+}
+
+func testSession(t *testing.T, box *fritztest.Box) {
 	c := newTestClient(t, box, nil)
 	read := func(wantLogins int) {
 		t.Helper()
