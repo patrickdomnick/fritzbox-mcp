@@ -117,12 +117,18 @@ var pages = map[string]string{
 		{"id":22,"group":"sys","date":"02.01.26","time":"12:00:00","msg":"Restarted"}]}}`,
 }
 
+// fields takes names and values in turn.
 func fields(kv ...string) string {
 	var out strings.Builder
-	for i := 0; i < len(kv); i += 2 {
-		_, _ = fmt.Fprintf(&out, "<%s>", kv[i])
-		_ = xml.EscapeText(&out, []byte(kv[i+1]))
-		_, _ = fmt.Fprintf(&out, "</%s>", kv[i])
+	name := ""
+	for i, s := range kv {
+		if i%2 == 0 {
+			name = s
+			continue
+		}
+		_, _ = fmt.Fprintf(&out, "<%s>", name)
+		_ = xml.EscapeText(&out, []byte(s))
+		_, _ = fmt.Fprintf(&out, "</%s>", name)
 	}
 	return out.String()
 }
@@ -191,6 +197,7 @@ func (b *Box) soap(w http.ResponseWriter, r *http.Request) {
 			code+`</errorCode><errorDescription>made-up error</errorDescription></UPnPError></detail></s:Fault>`)
 		return
 	}
+	// #nosec G705 -- the action is one of the made-up answers above, and nothing renders this
 	_, _ = fmt.Fprintf(w, envelope, `<u:`+action+`Response xmlns:u="urn:example">`+answer+`</u:`+action+`Response>`)
 }
 
