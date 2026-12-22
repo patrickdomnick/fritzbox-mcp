@@ -1,0 +1,18 @@
+# Credentials and local settings
+/secrets/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Anything captured from a real system
+/captures/
+
+# Build output
+/bin/
+*.exe
+*.test
+*.out

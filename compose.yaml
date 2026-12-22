@@ -1,0 +1,18 @@
+services:
+  fritzbox-mcp:
+    image: ghcr.io/patrickdomnick/fritzbox-mcp:${VERSION:-latest}
+    restart: unless-stopped
+    # Must be the owner of ./secrets.
+    user: "${PUID:?set PUID in .env}:${PGID:?set PGID in .env}"
+    # Reachable only from this machine; the DSM reverse proxy adds HTTPS.
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8083}:8080"
+    environment:
+      FRITZ_URL: ${FRITZ_URL:-}
+      FRITZ_USER: ${FRITZ_USER:-}
+    volumes:
+      - ./secrets:/run/secrets:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m

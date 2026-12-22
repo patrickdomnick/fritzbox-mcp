@@ -1,0 +1,86 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate Conventional Commit PR title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! grep -Eq '^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-zA-Z0-9._/-]+\))?!?: .+' <<< "$PR_TITLE"; then
+            echo "::error::PR title must follow Conventional Commits (e.g. 'feat: ...', 'fix(fritz): ...', 'chore(deps): ...'). Got: $PR_TITLE"
+            exit 1
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Formatting
+        run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Private data in files
+        run: go run ./tools/privacycheck
+      - name: Private data in history
+        run: go run ./tools/privacycheck -history
+      - name: Secrets in history
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Static security scan (gosec)
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 ./...
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dockerfile and compose config scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: "."
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - run: docker build -t app:ci .
+      - name: Container image vulnerability scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: app:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Container starts, is healthy and refuses requests without a token
+        run: |
+          mkdir secrets
+          openssl rand -hex 32 > secrets/mcp_token
+          docker run -d --name app --user "$(id -u):$(id -g)" --read-only --cap-drop ALL \
+            -v "$PWD/secrets:/run/secrets:ro" -p 127.0.0.1:8080:8080 app:ci
+          trap 'docker logs app' EXIT
+          for _ in $(seq 20); do docker exec app /app healthcheck && break; sleep 0.5; done
+          docker exec app /app healthcheck
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/mcp)
+          test "$code" = 401

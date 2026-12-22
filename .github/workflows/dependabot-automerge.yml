@@ -1,0 +1,104 @@
+name: Dependabot Auto-Merge
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+    steps:
+      - name: Checkout trusted default branch for classifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            go.mod
+            go.sum
+            tools/dependabotcheck
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - id: merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          PR_JSON="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/pulls" \
+            | jq -c --arg sha "$HEAD_SHA" --arg base "$BASE_BRANCH" '[.[] | select(.state == "open" and (.draft | not) and .base.ref == $base and .user.login == "dependabot[bot]" and .head.sha == $sha)] | .[0]')"
+
+          if [[ -z "$PR_JSON" || "$PR_JSON" == "null" ]]; then
+            echo "No matching open Dependabot PR targeting ${BASE_BRANCH} for ${HEAD_SHA}."
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_NUMBER="$(jq -r '.number' <<< "$PR_JSON")"
+          PR_TITLE="$(jq -r '.title' <<< "$PR_JSON")"
+          DECISION="$(go run ./tools/dependabotcheck <<< "$PR_JSON")"
+          echo "PR #${PR_NUMBER} (\"${PR_TITLE}\") -> ${DECISION}"
+
+          ALLOW_AUTO_MERGE="$(jq -r '.allow_auto_merge' <<< "$DECISION")"
+          REASON="$(jq -r '.reason' <<< "$DECISION")"
+
+          if [[ "$ALLOW_AUTO_MERGE" == "true" ]]; then
+            echo "Auto-merging Dependabot PR #${PR_NUMBER} (${HEAD_SHA}, ${REASON})..."
+            if gh pr merge "$PR_NUMBER" --repo "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"; then
+              echo "merged=true" >> "$GITHUB_OUTPUT"
+            else
+              gh pr merge "$PR_NUMBER" --repo "$REPO" --auto --squash --delete-branch --match-head-commit "$HEAD_SHA"
+              STATE="$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq '.state')"
+              if [[ "$STATE" == "MERGED" ]]; then
+                echo "merged=true" >> "$GITHUB_OUTPUT"
+              else
+                echo "merged=false" >> "$GITHUB_OUTPUT"
+              fi
+            fi
+          else
+            MARKER="<!-- dependabot-major-hold -->"
+            EXISTING="$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --jq --arg marker "$MARKER" '[.[] | select((.body // "") | contains($marker))] | length')"
+            if [[ "$EXISTING" -eq 0 ]]; then
+              MAJOR_BUMPS="$(jq -r '.major_bumps | join("`, `")' <<< "$DECISION")"
+              if [[ -n "$MAJOR_BUMPS" ]]; then
+                DETAIL="Detected major bump(s): \`${MAJOR_BUMPS}\`."
+              else
+                DETAIL="Reason: \`${REASON}\`."
+              fi
+              SHORT_SHA="${HEAD_SHA:0:7}"
+              MSG="$(printf '%s\n✅ **CI** passed for commit `%s`.\n\nHeld from auto-merge for 1-click review — %s\n' "$MARKER" "$SHORT_SHA" "$DETAIL")"
+              gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$MSG"
+            fi
+            echo "Held Dependabot PR #${PR_NUMBER} (${REASON})."
+            echo "merged=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release.yml
+    with:
+      ref: main
