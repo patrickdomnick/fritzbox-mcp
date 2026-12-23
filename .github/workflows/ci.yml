@@ -45,11 +45,11 @@ jobs:
       - name: Private data in history
         run: go run ./tools/privacycheck -history
       - name: Secrets in history
-        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner
+        run: go tool -modfile=tools/ci/go.mod gitleaks git --redact --no-banner
       - name: Known vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: go tool -modfile=tools/ci/go.mod govulncheck ./...
       - name: Static security scan (gosec)
-        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 ./...
+        run: go tool -modfile=tools/ci/go.mod gosec -exclude-dir=tools/ci ./...
 
   image:
     runs-on: ubuntu-latest

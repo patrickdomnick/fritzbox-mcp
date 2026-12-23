@@ -1,6 +1,7 @@
 services:
   fritzbox-mcp:
     image: ghcr.io/patrickdomnick/fritzbox-mcp:${VERSION:-latest}
+    pull_policy: always     # Build fetches the newest image
     restart: unless-stopped
     # Must be the owner of ./secrets.
     user: "${PUID:?set PUID in .env}:${PGID:?set PGID in .env}"
