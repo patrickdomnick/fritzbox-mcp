@@ -36,7 +36,7 @@ var (
 	}
 	allowedMACPrefixes  = []string{"00:00:5e:00:53:", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff"}
 	allowedEmailDomains = []string{"users.noreply.github.com", "example.com", "example.org", "example.net"}
-	allowedEmails       = []string{"noreply@github.com", "noreply@anthropic.com", "git@github.com"}
+	allowedEmails       = []string{"noreply@github.com", "noreply@anthropic.com", "git@github.com", "support@github.com"}
 )
 
 // check returns the kinds of private detail found in a line.
